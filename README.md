@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Tailwind feature that scores sales leads wit
 
 ## Status
 - [x] Phase 1: Project structure and dependencies
-- [ ] Phase 2: Zod validation and Claude API route (`app/api/lead-score/route.ts`)
+- [x] Phase 2: Zod validation and Claude API route (`app/api/lead-score/route.ts`)
 - [ ] Phase 3: Prisma database integration
 - [ ] Phase 4: Frontend form and result dashboard
 - [ ] Phase 5: Testing, security, production hardening
@@ -34,3 +34,41 @@ npm run dev
 
 ## Scripts
 `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `db:generate`, `db:migrate`
+
+## API: `POST /api/lead-score`
+
+Request (JSON). Every field is optional, but at least one of `email`, `company`, `message` is required.
+`companySize` is one of `1-10`, `11-50`, `51-200`, `201-500`, `501-1000`, `1001-5000`, `5000+`.
+Unknown fields (including any sensitive personal attributes) are stripped before scoring.
+
+```bash
+curl -s -X POST http://localhost:3000/api/lead-score \
+  -H 'content-type: application/json' \
+  -d '{
+    "name": "Jane Doe",
+    "email": "jane@acme.io",
+    "company": "Acme Logistics",
+    "jobTitle": "VP Operations",
+    "companySize": "201-500",
+    "industry": "Logistics",
+    "budget": "$40k/year approved",
+    "timeline": "Want to go live next quarter",
+    "source": "Demo request form",
+    "message": "Our dispatch team loses hours to manual lead routing. Can we see a demo?",
+    "previousInteractions": "Attended our webinar last month; downloaded the ROI guide."
+  }' | jq
+```
+
+Response `200`: `{ result: { score, priority, confidence, confidenceRationale, summary, reasons[], missingInformation[], recommendedNextAction, followUpEmail: { subject, body }, risks[] }, meta: { model, inputTokens, outputTokens, latencyMs } }`
+
+Errors return `{ error: { code, message, fields? } }`:
+`400 VALIDATION_ERROR | INVALID_JSON`, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`,
+`422 MODEL_REFUSED`, `429 UPSTREAM_RATE_LIMITED`, `500 CONFIGURATION_ERROR`, `502 MODEL_OUTPUT_INVALID | MODEL_OUTPUT_TRUNCATED`,
+`503 UPSTREAM_UNAVAILABLE`, `504 UPSTREAM_TIMEOUT`.
+
+### How scoring works
+- `lib/lead-scoring/score-lead.ts` calls Claude with **structured outputs** (`output_config.format` built from the Zod schema), so the response is schema-constrained JSON, then re-validated with Zod.
+- `priority` is derived from `score` in code (70+ high, 40-69 medium, below 40 low) so they never disagree.
+- The system prompt forbids using or inferring sensitive attributes and requires every reason to cite evidence from the lead. Missing data goes to `missingInformation` instead of being guessed.
+- Lead data is wrapped in `<lead>` tags and treated as untrusted (prompt-injection attempts are flagged under `risks`).
+- Server-side fallback (`fallbacks: "default"`) retries on a fallback model if the primary model declines.

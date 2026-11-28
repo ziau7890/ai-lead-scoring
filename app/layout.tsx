@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
+import { SignOutButton } from "@/components/sign-out-button";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -24,6 +25,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <div className="flex gap-4 text-sm font-medium text-zinc-600 dark:text-zinc-300">
               <Link href="/" className="hover:text-zinc-900 dark:hover:text-white">Score a lead</Link>
               <Link href="/leads" className="hover:text-zinc-900 dark:hover:text-white">Saved leads</Link>
+            </div>
+            <div className="ml-auto">
+              <SignOutButton />
             </div>
           </nav>
         </header>

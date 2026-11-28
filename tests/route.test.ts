@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { LeadScoringError } from "@/lib/lead-scoring/errors";
+import { limiters } from "@/lib/limiters";
 
 const scoreLead = vi.fn();
 vi.mock("@/lib/lead-scoring/score-lead", () => ({ scoreLead: (...args: unknown[]) => scoreLead(...args) }));
@@ -26,6 +27,8 @@ const fakeResult = {
 
 describe("POST /api/lead-score", () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
+    limiters.reset();
     scoreLead.mockReset();
     saveScoredLead.mockReset();
     saveScoredLead.mockResolvedValue({ id: "score_1", leadId: "lead_1" });
@@ -91,5 +94,27 @@ describe("POST /api/lead-score", () => {
     const res = await POST(req({ company: "Acme" }));
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("secret");
+  });
+
+  it("rate limits per client before calling Claude", async () => {
+    vi.stubEnv("RATE_LIMIT_SCORE_PER_MINUTE", "2");
+    limiters.reset();
+    scoreLead.mockResolvedValue(fakeResult);
+    const h = { "content-type": "application/json", "x-forwarded-for": "7.7.7.7" };
+    await POST(req({ company: "Acme" }, h));
+    await POST(req({ company: "Acme" }, h));
+    const res = await POST(req({ company: "Acme" }, h));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBeTruthy();
+    expect(scoreLead).toHaveBeenCalledTimes(2);
+    // another client is unaffected
+    const other = await POST(req({ company: "Acme" }, { ...h, "x-forwarded-for": "8.8.8.8" }));
+    expect(other.status).toBe(201);
+  });
+
+  it("returns a request id header", async () => {
+    scoreLead.mockResolvedValue(fakeResult);
+    const res = await POST(req({ company: "Acme" }, { "content-type": "application/json", "x-request-id": "req_abcdef123" }));
+    expect(res.headers.get("x-request-id")).toBe("req_abcdef123");
   });
 });

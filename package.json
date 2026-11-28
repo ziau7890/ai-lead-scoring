@@ -14,7 +14,8 @@
     "postinstall": "prisma generate",
     "test:db": "vitest run tests/repository.int.test.ts",
     "db:deploy": "prisma migrate deploy",
-    "mock:claude": "node scripts/mock-claude.mjs"
+    "mock:claude": "node scripts/mock-claude.mjs",
+    "eval:live": "RUN_LIVE_EVALS=1 vitest run tests/evals"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

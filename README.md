@@ -8,7 +8,7 @@ Next.js (App Router) + TypeScript + Tailwind feature that scores sales leads wit
 - [x] Phase 2: Zod validation and Claude API route (`app/api/lead-score/route.ts`)
 - [x] Phase 3: Prisma database integration
 - [x] Phase 4: Frontend form and result dashboard
-- [ ] Phase 5: Testing, security, production hardening
+- [x] Phase 5: Testing, security, production hardening
 
 ## Layout
 ```
@@ -93,7 +93,6 @@ Errors return `{ error: { code, message, fields? } }`:
 - `GET /api/lead-scores?limit=20&cursor=<id>&priority=high|medium|low` returns `{ items: StoredLeadScore[], nextCursor }`, newest first.
 - `GET /api/lead-scores/:id` returns one `StoredLeadScore` (`{ id, leadId, createdAt, lead, result, meta }`) or 404.
 
-> These endpoints return lead contact details and have no authentication yet. Phase 5 adds access control; don't expose them publicly before then.
 
 ## UI
 - `/` Score a lead: form (validated client-side with the same Zod schema as the API) and the result dashboard (score gauge, priority and confidence, next action, evidence-backed reasons, missing info, risks, copyable follow-up email).
@@ -108,3 +107,34 @@ npm run mock:claude                                   # terminal 1: fake Claude 
 ANTHROPIC_API_KEY=test ANTHROPIC_BASE_URL=http://127.0.0.1:4010 npm run dev   # terminal 2
 ```
 The mock always returns the same sample score. Remove `ANTHROPIC_BASE_URL` to use the real API.
+
+## Security
+- **Sign-in:** every page and API (except `/login`, `/api/auth/login`, `/api/health`) needs a session. `proxy.ts` checks a signed, httpOnly, SameSite=Lax cookie (HMAC-SHA256, expires after `SESSION_TTL_HOURS`). Sign-in uses one shared team password (`APP_PASSWORD`). If auth isn't configured the app **fails closed** (503); `AUTH_DISABLED=true` works only outside production. For per-user accounts, swap this for an identity provider (Auth.js, Clerk, your SSO); the proxy is the single place to change.
+- **CSRF:** cross-origin `POST/PUT/PATCH/DELETE` to `/api/*` are rejected (Origin check) on top of SameSite cookies.
+- **Rate limits:** scoring (`RATE_LIMIT_SCORE_PER_MINUTE`, default 10) and sign-in (`RATE_LIMIT_LOGIN_PER_MINUTE`, default 5) per client IP. In-memory and per instance; use Redis/Upstash behind `lib/rate-limit.ts` when running several instances. Client IP comes from `x-forwarded-for`, so run behind a proxy that sets it (Vercel, a load balancer).
+- **Headers:** CSP (`frame-ancestors 'none'`, same-origin only), HSTS in production, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; API responses are `Cache-Control: no-store`. `script-src` allows `'unsafe-inline'` because Next.js inlines hydration scripts; move to nonce-based CSP if you need stricter.
+- **Secrets:** `ANTHROPIC_API_KEY` is read only in `server-only` modules and never reaches the browser.
+- **Input limits:** 32 KB request bodies, per-field length limits, unknown fields stripped, lead text wrapped and treated as untrusted in the prompt.
+- **Privacy:** sensitive attributes are never accepted, stored, or used. Logs contain ids, codes, scores, token counts and timings only, never lead contents.
+
+## Observability
+- JSON logs, one line per event (`lib/logger.ts`), with an `x-request-id` per request (also returned in the response header).
+- `lead scored` events include score, priority, model, input/output tokens and latency, for cost and latency dashboards.
+- `GET /api/health` returns `200 {status:"ok"}` or `503` when config or the database is broken. Point your uptime check at it.
+
+## Testing
+| Command | What it covers |
+| --- | --- |
+| `npm test` | Unit and route tests (schemas, prompt, Claude call with mocked SDK, API routes, auth, proxy, rate limits). Includes DB tests when `TEST_DATABASE_URL` is set. |
+| `npm run test:db` | Repository tests against real Postgres. |
+| `npm run eval:live` | **Costs money.** Real Claude calls checking fairness (names and sensitive details don't move the score), no guessing on sparse leads, and prompt-injection resistance. Needs `ANTHROPIC_API_KEY`. Run before changing the prompt or model. |
+
+CI (`.github/workflows/ci.yml`) runs lint, type check, migrations, all tests against Postgres 16, and a production build on every push and PR.
+
+## Deploying to production
+1. Provision PostgreSQL and set the env vars from `.env.example` (`ANTHROPIC_API_KEY`, `DATABASE_URL`, `APP_PASSWORD`, `SESSION_SECRET`). Generate the secret with `openssl rand -base64 48`.
+2. Run `npm run db:deploy` (applies committed migrations) as a release step, not `db:migrate`.
+3. `npm run build && npm start` (Node 22), or deploy to Vercel. Scoring can take 5 to 20 seconds, so allow at least 60s function duration (`maxDuration` is already set on the route).
+4. Use a pooled connection string (e.g. PgBouncer/Prisma Accelerate/Neon pooler) on serverless platforms.
+5. Point uptime monitoring at `/api/health`, and alert on `level:"error"` log lines and on 429/5xx rates.
+6. Set a monthly spend limit for the Anthropic API key in the Claude Console.

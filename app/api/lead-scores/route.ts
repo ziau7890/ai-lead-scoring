@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { logger } from "@/lib/logger";
 import { listLeadScores, ListLeadScoresQuerySchema } from "@/lib/lead-scoring/repository";
 
 /** GET /api/lead-scores?limit=20&cursor=<id>&priority=high */
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
   try {
     return NextResponse.json(await listLeadScores(parsed.data));
   } catch (error) {
-    console.error("[lead-scores] list failed", error);
+    logger.error("list lead scores failed", {}, error);
     return NextResponse.json(
       { error: { code: "INTERNAL_ERROR", message: "Could not load lead scores." } },
       { status: 500 },

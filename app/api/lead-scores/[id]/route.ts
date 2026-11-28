@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { logger } from "@/lib/logger";
 import { getLeadScore } from "@/lib/lead-scoring/repository";
 
 const ID_PATTERN = /^[a-z0-9]{20,40}$/i;
@@ -17,7 +18,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
     return NextResponse.json(stored);
   } catch (error) {
-    console.error("[lead-scores] get failed", error);
+    logger.error("get lead score failed", {}, error);
     return NextResponse.json(
       { error: { code: "INTERNAL_ERROR", message: "Could not load the lead score." } },
       { status: 500 },

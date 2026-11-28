@@ -133,7 +133,7 @@ CI (`.github/workflows/ci.yml`) runs lint, type check, migrations, all tests aga
 
 ## Deploying to production
 1. Provision PostgreSQL and set the env vars from `.env.example` (`ANTHROPIC_API_KEY`, `DATABASE_URL`, `APP_PASSWORD`, `SESSION_SECRET`). Generate the secret with `openssl rand -base64 48`.
-2. Run `npm run db:deploy` (applies committed migrations) as a release step, not `db:migrate`.
+2. Run `npm run db:deploy` (applies committed migrations) as a release step, not `db:migrate`. On Vercel this happens automatically: the `vercel-build` script runs `prisma migrate deploy` before `next build`, using `DATABASE_URL_UNPOOLED` when set.
 3. `npm run build && npm start` (Node 22), or deploy to Vercel. Scoring can take 5 to 20 seconds, so allow at least 60s function duration (`maxDuration` is already set on the route).
 4. Use a pooled connection string (e.g. PgBouncer/Prisma Accelerate/Neon pooler) on serverless platforms.
 5. Point uptime monitoring at `/api/health`, and alert on `level:"error"` log lines and on 429/5xx rates.

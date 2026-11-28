@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { LeadScoringError } from "@/lib/lead-scoring/errors";
+import { saveScoredLead } from "@/lib/lead-scoring/repository";
 import { LeadInputSchema } from "@/lib/lead-scoring/schema";
 import { scoreLead } from "@/lib/lead-scoring/score-lead";
 
@@ -49,9 +50,9 @@ export async function POST(request: NextRequest) {
   }
 
   // 4. Score with Claude.
+  let scored;
   try {
-    const { result, meta } = await scoreLead(parsed.data);
-    return NextResponse.json({ result, meta }, { status: 200 });
+    scored = await scoreLead(parsed.data);
   } catch (error) {
     if (error instanceof LeadScoringError) {
       console.error("[lead-score]", error.code, error.cause ?? "");
@@ -59,5 +60,19 @@ export async function POST(request: NextRequest) {
     }
     console.error("[lead-score] unexpected error", error);
     return errorResponse(500, { code: "INTERNAL_ERROR", message: "Something went wrong while scoring the lead." });
+  }
+
+  // 5. Persist. The score has already been paid for, so a database failure
+  //    still returns it (with saved: false) instead of throwing it away.
+  const { result, meta } = scored;
+  try {
+    const stored = await saveScoredLead(parsed.data, result, meta);
+    return NextResponse.json(
+      { id: stored.id, leadId: stored.leadId, saved: true, result, meta },
+      { status: 201 },
+    );
+  } catch (error) {
+    console.error("[lead-score] failed to save scored lead", error);
+    return NextResponse.json({ id: null, leadId: null, saved: false, result, meta }, { status: 200 });
   }
 }

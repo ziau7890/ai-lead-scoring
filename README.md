@@ -6,7 +6,7 @@ Next.js (App Router) + TypeScript + Tailwind feature that scores sales leads wit
 ## Status
 - [x] Phase 1: Project structure and dependencies
 - [x] Phase 2: Zod validation and Claude API route (`app/api/lead-score/route.ts`)
-- [ ] Phase 3: Prisma database integration
+- [x] Phase 3: Prisma database integration
 - [ ] Phase 4: Frontend form and result dashboard
 - [ ] Phase 5: Testing, security, production hardening
 
@@ -32,8 +32,22 @@ cp .env.example .env             # Prisma CLI reads this
 npm run dev
 ```
 
+## Database
+```bash
+# Local Postgres via Docker (or use any PostgreSQL 14+)
+docker run -d --name lead-scoring-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
+# .env and .env.local: DATABASE_URL="postgresql://postgres:postgres@localhost:5432/lead_scoring?schema=public"
+npm run db:migrate          # dev: create/apply migrations
+npm run db:deploy           # prod/CI: apply committed migrations only
+```
+Tables: `Lead` (submitted fields) and `LeadScore` (one row per Claude run, cascades on lead delete).
+Each `POST /api/lead-score` creates a new `Lead` + `LeadScore` in one atomic write.
+If the database write fails, the API still returns the score with `saved: false` so the Claude result isn't lost.
+
 ## Scripts
-`dev`, `build`, `start`, `lint`, `typecheck`, `test`, `db:generate`, `db:migrate`
+`dev`, `build`, `start`, `lint`, `typecheck`, `test`, `test:db`, `db:generate`, `db:migrate`, `db:deploy`
+
+`test:db` runs the Postgres integration tests; it needs `TEST_DATABASE_URL` pointing at a disposable, migrated database (rows are deleted).
 
 ## API: `POST /api/lead-score`
 
@@ -59,7 +73,9 @@ curl -s -X POST http://localhost:3000/api/lead-score \
   }' | jq
 ```
 
-Response `200`: `{ result: { score, priority, confidence, confidenceRationale, summary, reasons[], missingInformation[], recommendedNextAction, followUpEmail: { subject, body }, risks[] }, meta: { model, inputTokens, outputTokens, latencyMs } }`
+Response `201`: `{ id, leadId, saved: true, result: { score, priority, confidence, confidenceRationale, summary, reasons[], missingInformation[], recommendedNextAction, followUpEmail: { subject, body }, risks[] }, meta: { model, inputTokens, outputTokens, latencyMs } }`
+
+(`200` with `id: null, saved: false` if scoring worked but saving failed.)
 
 Errors return `{ error: { code, message, fields? } }`:
 `400 VALIDATION_ERROR | INVALID_JSON`, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`,
@@ -72,3 +88,9 @@ Errors return `{ error: { code, message, fields? } }`:
 - The system prompt forbids using or inferring sensitive attributes and requires every reason to cite evidence from the lead. Missing data goes to `missingInformation` instead of being guessed.
 - Lead data is wrapped in `<lead>` tags and treated as untrusted (prompt-injection attempts are flagged under `risks`).
 - Server-side fallback (`fallbacks: "default"`) retries on a fallback model if the primary model declines.
+
+## API: reading saved scores
+- `GET /api/lead-scores?limit=20&cursor=<id>&priority=high|medium|low` returns `{ items: StoredLeadScore[], nextCursor }`, newest first.
+- `GET /api/lead-scores/:id` returns one `StoredLeadScore` (`{ id, leadId, createdAt, lead, result, meta }`) or 404.
+
+> These endpoints return lead contact details and have no authentication yet. Phase 5 adds access control; don't expose them publicly before then.

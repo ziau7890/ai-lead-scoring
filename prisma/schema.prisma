@@ -1,7 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Prisma schema for AI lead scoring.
+// Docs: https://pris.ly/d/prisma-schema
 
 generator client {
   provider = "prisma-client"
@@ -10,4 +8,71 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Priority {
+  low
+  medium
+  high
+}
+
+enum Confidence {
+  low
+  medium
+  high
+}
+
+/// A lead as submitted. Only business-qualification fields are stored;
+/// sensitive personal attributes are never accepted by the API.
+model Lead {
+  id                   String      @id @default(cuid())
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+  name                 String?
+  email                String?
+  company              String?
+  jobTitle             String?
+  companySize          String?
+  industry             String?
+  budget               String?
+  timeline             String?
+  source               String?
+  message              String?
+  previousInteractions String?
+  scores               LeadScore[]
+
+  @@index([email])
+  @@index([company])
+  @@index([createdAt])
+}
+
+/// One Claude scoring run for a lead. A lead can be rescored, so this is 1-to-many.
+model LeadScore {
+  id                    String     @id @default(cuid())
+  createdAt             DateTime   @default(now())
+  leadId                String
+  lead                  Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  score                 Int
+  priority              Priority
+  confidence            Confidence
+  confidenceRationale   String
+  summary               String
+  /// Array of { factor, impact, evidence, explanation }
+  reasons               Json
+  missingInformation    String[]
+  recommendedNextAction String
+  followUpSubject       String
+  followUpBody          String
+  risks                 String[]
+
+  // Run metadata, useful for cost tracking and debugging.
+  model                 String
+  inputTokens           Int
+  outputTokens          Int
+  latencyMs             Int
+
+  @@index([leadId, createdAt])
+  @@index([priority, score])
+  @@index([createdAt])
 }

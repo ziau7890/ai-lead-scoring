@@ -4,6 +4,10 @@ import { LeadScoringError } from "@/lib/lead-scoring/errors";
 
 const scoreLead = vi.fn();
 vi.mock("@/lib/lead-scoring/score-lead", () => ({ scoreLead: (...args: unknown[]) => scoreLead(...args) }));
+const saveScoredLead = vi.fn();
+vi.mock("@/lib/lead-scoring/repository", () => ({
+  saveScoredLead: (...args: unknown[]) => saveScoredLead(...args),
+}));
 
 const { POST } = await import("@/app/api/lead-score/route");
 
@@ -23,15 +27,30 @@ const fakeResult = {
 describe("POST /api/lead-score", () => {
   beforeEach(() => {
     scoreLead.mockReset();
+    saveScoredLead.mockReset();
+    saveScoredLead.mockResolvedValue({ id: "score_1", leadId: "lead_1" });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  it("returns the score for a valid lead", async () => {
+  it("scores, saves, and returns 201 for a valid lead", async () => {
     scoreLead.mockResolvedValue(fakeResult);
     const res = await POST(req({ email: "jane@acme.com", message: "Need pricing" }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(fakeResult);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ id: "score_1", leadId: "lead_1", saved: true, ...fakeResult });
     expect(scoreLead).toHaveBeenCalledWith({ email: "jane@acme.com", message: "Need pricing" });
+    expect(saveScoredLead).toHaveBeenCalledWith(
+      { email: "jane@acme.com", message: "Need pricing" },
+      fakeResult.result,
+      fakeResult.meta,
+    );
+  });
+
+  it("still returns the score if saving fails", async () => {
+    scoreLead.mockResolvedValue(fakeResult);
+    saveScoredLead.mockRejectedValue(new Error("db down"));
+    const res = await POST(req({ company: "Acme" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: null, leadId: null, saved: false, ...fakeResult });
   });
 
   it("400s on validation errors without calling Claude", async () => {
@@ -41,6 +60,7 @@ describe("POST /api/lead-score", () => {
     expect(body.error.code).toBe("VALIDATION_ERROR");
     expect(body.error.fields.email).toBeDefined();
     expect(scoreLead).not.toHaveBeenCalled();
+    expect(saveScoredLead).not.toHaveBeenCalled();
   });
 
   it("400s on malformed JSON", async () => {

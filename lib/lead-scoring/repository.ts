@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
-import type { LeadScoreMeta } from "./score-lead";
+import type { LeadScoreMeta, StoredLeadScore } from "./types";
 import {
   PRIORITIES,
   ScoreReasonSchema,
@@ -11,15 +11,7 @@ import {
   type Priority,
 } from "./schema";
 
-/** A stored scoring run, shaped for API responses. */
-export interface StoredLeadScore {
-  id: string;
-  leadId: string;
-  createdAt: string;
-  lead: Lead;
-  result: LeadScoreResult;
-  meta: LeadScoreMeta;
-}
+export type { StoredLeadScore } from "./types";
 
 const leadScoreInclude = { lead: true } satisfies Prisma.LeadScoreInclude;
 type LeadScoreRow = Prisma.LeadScoreGetPayload<{ include: typeof leadScoreInclude }>;

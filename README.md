@@ -7,7 +7,7 @@ Next.js (App Router) + TypeScript + Tailwind feature that scores sales leads wit
 - [x] Phase 1: Project structure and dependencies
 - [x] Phase 2: Zod validation and Claude API route (`app/api/lead-score/route.ts`)
 - [x] Phase 3: Prisma database integration
-- [ ] Phase 4: Frontend form and result dashboard
+- [x] Phase 4: Frontend form and result dashboard
 - [ ] Phase 5: Testing, security, production hardening
 
 ## Layout
@@ -94,3 +94,17 @@ Errors return `{ error: { code, message, fields? } }`:
 - `GET /api/lead-scores/:id` returns one `StoredLeadScore` (`{ id, leadId, createdAt, lead, result, meta }`) or 404.
 
 > These endpoints return lead contact details and have no authentication yet. Phase 5 adds access control; don't expose them publicly before then.
+
+## UI
+- `/` Score a lead: form (validated client-side with the same Zod schema as the API) and the result dashboard (score gauge, priority and confidence, next action, evidence-backed reasons, missing info, risks, copyable follow-up email).
+- `/leads` Saved leads with priority filter and "Load more" pagination.
+- `/leads/[id]` One saved lead: submitted details and its score.
+
+Follows the OS light/dark setting and works at phone width.
+
+### Trying the UI without an API key
+```bash
+npm run mock:claude                                   # terminal 1: fake Claude API on :4010
+ANTHROPIC_API_KEY=test ANTHROPIC_BASE_URL=http://127.0.0.1:4010 npm run dev   # terminal 2
+```
+The mock always returns the same sample score. Remove `ANTHROPIC_BASE_URL` to use the real API.

@@ -11,13 +11,9 @@ import {
   type Lead,
   type LeadScoreResult,
 } from "./schema";
+import type { LeadScoreMeta } from "./types";
 
-export interface LeadScoreMeta {
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  latencyMs: number;
-}
+export type { LeadScoreMeta } from "./types";
 
 export interface ScoredLead {
   result: LeadScoreResult;
